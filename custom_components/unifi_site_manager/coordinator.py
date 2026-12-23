@@ -149,10 +149,12 @@ class UnifiSiteManagerCoordinator(DataUpdateCoordinator[SiteManagerData]):
 
     @callback
     def async_sync_devices(self) -> None:
-        """Make sure the account and console devices exist in the registry.
+        """Keep the registry in step with UniFi.
 
-        Per-device entities reference their console with via_device, so the
-        consoles must be registered first. Safe to call repeatedly.
+        Creates the account and console devices and updates the name of
+        per-device entries that were renamed in UniFi. Per-device entities
+        reference their console with via_device, so the consoles must be
+        registered first. Safe to call repeatedly.
         """
         registry = dr.async_get(self.hass)
         entry_id = self.config_entry.entry_id
@@ -176,6 +178,19 @@ class UnifiSiteManagerCoordinator(DataUpdateCoordinator[SiteManagerData]):
                 model=host.model,
                 sw_version=host.version,
             )
+
+        # Entities only pass device info when first added, so a later rename
+        # in UniFi has to be copied to the registry here. A name set by hand
+        # in Home Assistant (name_by_user) is left alone and still wins.
+        names = {
+            (DOMAIN, device_device_id(key)): dev.name
+            for key, dev in self.data.devices.items()
+        }
+        for entry in dr.async_entries_for_config_entry(registry, entry_id):
+            for identifier in entry.identifiers:
+                name = names.get(identifier)
+                if name and name != entry.name:
+                    registry.async_update_device(entry.id, name=name)
 
 
 type UnifiConfigEntry = ConfigEntry[UnifiSiteManagerCoordinator]
